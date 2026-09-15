@@ -31,7 +31,9 @@ class VisualizationRequestHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Security-Policy", self._content_security_policy())
+        self.send_header(
+            "Content-Security-Policy", self._content_security_policy()
+        )
         self.end_headers()
         self.wfile.write(body)
 
@@ -40,6 +42,7 @@ class VisualizationRequestHandler(BaseHTTPRequestHandler):
 
     @staticmethod
     def _content_security_policy() -> str:
+        """Return a policy restricting the page to local assets."""
         return (
             "default-src 'self'; script-src 'self'; style-src 'self'; "
             "img-src 'self' data:; connect-src 'self'; object-src 'none'; "
@@ -133,10 +136,17 @@ class WebVisualizer:
         }
 
     def _handler_class(self) -> type[VisualizationRequestHandler]:
+        """Build a handler bound to this simulation's static assets.
+
+        Returns:
+            A subclass whose route table is frozen for this run, so no
+            global state is shared between servers.
+        """
         asset_root = Path(__file__).resolve().parent.parent / "web"
         assets: dict[str, tuple[str, bytes]] = {}
         for route, (filename, content_type) in self._ASSET_TYPES.items():
-            assets[route] = (content_type, (asset_root / filename).read_bytes())
+            body = (asset_root / filename).read_bytes()
+            assets[route] = (content_type, body)
         payload = json.dumps(
             self.build_payload(), ensure_ascii=False, separators=(",", ":")
         ).encode("utf-8")

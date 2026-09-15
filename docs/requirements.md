@@ -35,9 +35,12 @@ La separación también facilita explicar y modificar el proyecto.
 
 ### Parser
 
+- Los comentarios empiezan en `#` (a principio de línea o tras un espacio) y se
+  descartan antes de analizar; un `#` dentro de un nombre no abre comentario.
 - El primer dato es `nb_drones: N` con `N > 0`.
 - Solo existen `start_hub`, `end_hub`, `hub` y `connection`.
-- Las coordenadas son enteros con signo.
+- Las coordenadas son enteros ASCII con signo, y las capacidades enteros ASCII
+  positivos (`str.isdigit` aceptaría `"²"`, que `int` luego rechaza).
 - Los nombres no contienen espacios ni guiones.
 - La metadata es un bloque final con tokens `clave=valor` únicos.
 - Solo se aceptan claves reconocidas para cada directiva.

@@ -35,7 +35,13 @@
         </div>
         <div class="map-stage">
           <svg id="network" role="img" aria-label="Grafo con zonas, conexiones y drones"></svg>
-          <div class="map-hint">Selecciona una zona para inspeccionarla</div>
+          <div class="map-zoom" role="group" aria-label="Zoom del mapa">
+            <button id="zoom-in" type="button" title="Acercar (+)" aria-label="Acercar">+</button>
+            <button id="zoom-out" type="button" title="Alejar (−)" aria-label="Alejar">−</button>
+            <button id="zoom-fit" type="button" title="Ajustar a la vista (0)" aria-label="Ajustar a la vista">⤢</button>
+            <span id="zoom-level" aria-live="off">100%</span>
+          </div>
+          <div class="map-hint">Arrastra para mover · rueda para zoom · clic en una zona para inspeccionarla</div>
         </div>
         <div class="timeline-block">
           <input id="timeline" type="range" min="0" max="0" value="0" aria-label="Turno de la simulación">
@@ -89,6 +95,7 @@
     <footer>
       <span><kbd>Espacio</kbd> reproducir/pausar</span>
       <span><kbd>←</kbd><kbd>→</kbd> cambiar turno</span>
+      <span><kbd>+</kbd><kbd>−</kbd><kbd>0</kbd> zoom</span>
       <span id="mission-status">PREPARADO PARA DESPEGUE</span>
     </footer>
   </div>

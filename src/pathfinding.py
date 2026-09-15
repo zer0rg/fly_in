@@ -24,9 +24,10 @@ class RoutePlanner:
     def candidates(self, current: str) -> tuple[tuple[str, Connection], ...]:
         """Return progress-making next hops, best candidate first.
 
-        Only neighbours with a strictly lower remaining distance are returned. This
-        makes every drone acyclic and prevents it from entering dead ends or loops.
-        Priority zones win ties between otherwise equal choices.
+        Only neighbours with a strictly lower remaining distance are
+        returned. This makes every drone acyclic and prevents it from
+        entering dead ends or loops. Priority zones win ties between
+        otherwise equal choices.
         """
         current_distance = self.distances[current]
         options = [
@@ -40,6 +41,7 @@ class RoutePlanner:
     def _candidate_key(
         self, candidate: tuple[str, Connection]
     ) -> tuple[float, int, str]:
+        """Rank a next hop by total remaining cost, then by priority."""
         name, _connection = candidate
         zone = self.graph.zones[name]
         total_cost = zone.zone_type.movement_cost + self.distances[name]
@@ -47,6 +49,12 @@ class RoutePlanner:
         return total_cost, priority_rank, name
 
     def _distances_to_end(self) -> dict[str, float]:
+        """Run one reverse Dijkstra pass from the end hub.
+
+        Returns:
+            The weighted turn cost from every zone to the end hub, or
+            ``math.inf`` when the end hub cannot be reached.
+        """
         distances = {name: math.inf for name in self.graph.zones}
         distances[self.graph.end] = 0.0
         queue: list[tuple[float, str]] = [(0.0, self.graph.end)]

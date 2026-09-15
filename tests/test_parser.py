@@ -64,3 +64,62 @@ def test_invalid_maps_report_a_line(content: str, message: str) -> None:
         MapParser().parse(content)
 
     assert captured.value.line >= 1
+
+
+def test_trailing_comments_are_ignored() -> None:
+    """A "#" after whitespace ends the line, as the subject requires."""
+    graph = MapParser().parse(
+        """nb_drones: 2   # the fleet
+start_hub: start 0 0 [color=green]  # the base
+hub: middle 1 0   # a relay
+end_hub: goal 2 0
+connection: start-middle  # outbound
+connection: middle-goal
+"""
+    )
+
+    assert graph.nb_drones == 2
+    assert graph.zones["start"].color == "green"
+    assert len(graph.connections) == 2
+
+
+def test_hash_inside_a_name_is_not_a_comment() -> None:
+    """Only a "#" at line start or after whitespace opens a comment."""
+    graph = MapParser().parse(
+        """nb_drones: 1
+start_hub: roof#2 0 0
+end_hub: goal 1 0
+connection: roof#2-goal
+"""
+    )
+
+    assert "roof#2" in graph.zones
+
+
+@pytest.mark.parametrize(
+    "content, message",
+    [
+        (
+            "nb_drones: ²\nstart_hub: a 0 0\nend_hub: b 1 0\n"
+            "connection: a-b",
+            "nb_drones must be a positive integer",
+        ),
+        (
+            "nb_drones: 1\nstart_hub: a 0 0\n"
+            "hub: m 1 0 [max_drones=²]\nend_hub: b 2 0\n"
+            "connection: a-m\nconnection: m-b",
+            "max_drones must be a positive integer",
+        ),
+        (
+            "nb_drones: 1\nstart_hub: a 0 0\nend_hub: b 1 0\n"
+            "connection: a-b [max_link_capacity=²]",
+            "max_link_capacity must be a positive integer",
+        ),
+    ],
+)
+def test_non_ascii_digits_fail_with_a_line(content: str, message: str) -> None:
+    """"²" passes ``str.isdigit`` but not ``int``; it must be rejected."""
+    with pytest.raises(MapParseError, match=message) as captured:
+        MapParser().parse(content)
+
+    assert captured.value.line >= 1

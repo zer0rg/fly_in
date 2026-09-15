@@ -14,7 +14,8 @@ class MapParser:
 
     _NAME_PATTERN = re.compile(r"^[^\s-]+$")
     _COLOR_PATTERN = re.compile(r"^\w+$", re.UNICODE)
-    _INTEGER_PATTERN = re.compile(r"^-?\d+$")
+    _INTEGER_PATTERN = re.compile(r"^-?[0-9]+$")
+    _POSITIVE_PATTERN = re.compile(r"^[0-9]+$")
     _METADATA_PATTERN = re.compile(r"^(.*?)\s*(?:\[([^\[\]]*)\])?$")
 
     def parse_file(self, path: Path) -> Graph:
@@ -24,11 +25,11 @@ class MapParser:
 
     def parse(self, content: str) -> Graph:
         """Parse map text and return its graph."""
-        records = [
-            (number, line.strip())
+        stripped = (
+            (number, self._strip_comment(line).strip())
             for number, line in enumerate(content.splitlines(), start=1)
-            if line.strip() and not line.lstrip().startswith("#")
-        ]
+        )
+        records = [(number, line) for number, line in stripped if line]
         if not records:
             raise MapParseError(1, "empty map")
 
@@ -76,7 +77,9 @@ class MapParser:
                     line_number, "nb_drones must appear once on the first line"
                 )
             else:
-                raise MapParseError(line_number, f"unknown directive {prefix!r}")
+                raise MapParseError(
+                    line_number, f"unknown directive {prefix!r}"
+                )
 
         final_line = records[-1][0]
         if start is None:
@@ -87,20 +90,51 @@ class MapParser:
             raise MapParseError(final_line, "start and end must be different")
         return Graph(nb_drones, zones, connections, start, end)
 
+    @staticmethod
+    def _strip_comment(line: str) -> str:
+        """Drop a trailing comment introduced by an unquoted "#".
+
+        A "#" only starts a comment at the beginning of the line or
+        after whitespace, so a name such as ``roof#2`` stays intact.
+        """
+        for index, character in enumerate(line):
+            if character != "#":
+                continue
+            if index == 0 or line[index - 1].isspace():
+                return line[:index]
+        return line
+
     def _parse_drone_count(self, line: str, line_number: int) -> int:
+        """Read the mandatory ``nb_drones`` header.
+
+        Raises:
+            MapParseError: If the header is missing or not positive.
+        """
         prefix, separator, value = line.partition(":")
         if not separator or prefix.strip() != "nb_drones":
             raise MapParseError(
                 line_number, "first data line must define nb_drones"
             )
         raw_count = value.strip()
-        if not raw_count.isdigit() or int(raw_count) <= 0:
-            raise MapParseError(line_number, "nb_drones must be a positive integer")
-        return int(raw_count)
+        if not self._POSITIVE_PATTERN.fullmatch(raw_count):
+            raise MapParseError(
+                line_number, "nb_drones must be a positive integer"
+            )
+        count = int(raw_count)
+        if count <= 0:
+            raise MapParseError(
+                line_number, "nb_drones must be a positive integer"
+            )
+        return count
 
     def _split_metadata(
         self, value: str, line_number: int
     ) -> tuple[str, dict[str, str]]:
+        """Split a directive into its body and optional metadata map.
+
+        Raises:
+            MapParseError: If the bracket block is malformed.
+        """
         match = self._METADATA_PATTERN.fullmatch(value)
         if match is None:
             raise MapParseError(line_number, "malformed metadata block")
@@ -126,6 +160,11 @@ class MapParser:
         return body, metadata
 
     def _parse_zone(self, value: str, line_number: int) -> Zone:
+        """Build a zone from ``<name> <x> <y> [metadata]``.
+
+        Raises:
+            MapParseError: If any field or metadata key is invalid.
+        """
         body, metadata = self._split_metadata(value, line_number)
         fields = body.split()
         if len(fields) != 3:
@@ -153,6 +192,12 @@ class MapParser:
     def _parse_connection(
         self, value: str, line_number: int, zones: dict[str, Zone]
     ) -> Connection:
+        """Build an edge from ``<zone1>-<zone2> [metadata]``.
+
+        Raises:
+            MapParseError: If an endpoint is unknown or the syntax is
+                invalid.
+        """
         body, metadata = self._split_metadata(value, line_number)
         if body.count("-") != 1:
             raise MapParseError(
@@ -162,12 +207,15 @@ class MapParser:
         self._validate_name(first, line_number)
         self._validate_name(second, line_number)
         if first == second:
-            raise MapParseError(line_number, "self-connections are not allowed")
+            raise MapParseError(
+                line_number, "self-connections are not allowed"
+            )
         for endpoint in (first, second):
             if endpoint not in zones:
                 raise MapParseError(
                     line_number,
-                    f"connection references undefined zone {endpoint!r}",
+                    "connection references undefined zone "
+                    f"{endpoint!r}",
                 )
         self._reject_unknown_metadata(
             metadata, {"max_link_capacity"}, line_number
@@ -180,21 +228,43 @@ class MapParser:
         return Connection(first, second, capacity)
 
     def _validate_name(self, name: str, line_number: int) -> None:
+        """Reject zone names containing spaces or dashes.
+
+        Raises:
+            MapParseError: If the name is not usable in a connection.
+        """
         if not self._NAME_PATTERN.fullmatch(name):
             raise MapParseError(
                 line_number, "zone names cannot contain spaces or dashes"
             )
 
-    @staticmethod
-    def _positive_capacity(raw: str, label: str, line_number: int) -> int:
-        if not raw.isdigit() or int(raw) <= 0:
-            raise MapParseError(line_number, f"{label} must be a positive integer")
+    @classmethod
+    def _positive_capacity(
+        cls, raw: str, label: str, line_number: int
+    ) -> int:
+        """Validate a capacity token and return it as a positive int.
+
+        Only ASCII digits are accepted: ``str.isdigit`` also matches
+        characters such as "²" that ``int`` then refuses to convert.
+
+        Raises:
+            MapParseError: If the value is not a positive integer.
+        """
+        if not cls._POSITIVE_PATTERN.fullmatch(raw) or int(raw) <= 0:
+            raise MapParseError(
+                line_number, f"{label} must be a positive integer"
+            )
         return int(raw)
 
     @staticmethod
     def _reject_unknown_metadata(
         metadata: dict[str, str], allowed: set[str], line_number: int
     ) -> None:
+        """Reject metadata keys not supported by the directive.
+
+        Raises:
+            MapParseError: If an unknown key is present.
+        """
         unknown = set(metadata) - allowed
         if unknown:
             label = sorted(unknown)[0]

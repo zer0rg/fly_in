@@ -61,13 +61,19 @@ class FlyInApplication:
 
     @staticmethod
     def _argument_parser() -> argparse.ArgumentParser:
+        """Build the command-line parser and its options."""
         parser = argparse.ArgumentParser(
             prog="fly-in",
-            description="Route a fleet of drones through a capacity-limited map.",
+            description=(
+                "Route a fleet of drones through a "
+                "capacity-limited map."
+            ),
         )
         parser.add_argument("map", type=Path, help="path to a Fly-in map file")
         parser.add_argument(
-            "--color", action="store_true", help="color movement tokens by zone"
+            "--color",
+            action="store_true",
+            help="color movement tokens by zone",
         )
         parser.add_argument(
             "--web",
@@ -78,7 +84,10 @@ class FlyInApplication:
             "--port",
             type=int,
             default=8000,
-            help="local visualization port (default: 8000; use 0 for any free port)",
+            help=(
+                "local visualization port "
+                "(default: 8000; use 0 for any free port)"
+            ),
         )
         parser.add_argument(
             "--no-browser",

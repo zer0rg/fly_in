@@ -127,7 +127,8 @@ h1 span { color: var(--cyan); font-weight: 400; }
 }
 
 .map-stage { position: relative; min-height: 460px; overflow: hidden; }
-#network { width: 100%; height: 100%; min-height: 460px; display: block; }
+#network { width: 100%; height: 100%; min-height: 460px; display: block; cursor: grab; touch-action: none; }
+#network.grabbing { cursor: grabbing; }
 .map-hint {
   position: absolute;
   right: 14px;
@@ -135,6 +136,36 @@ h1 span { color: var(--cyan); font-weight: 400; }
   color: rgba(142, 173, 201, 0.56);
   font-size: 10px;
   letter-spacing: 0.08em;
+  pointer-events: none;
+}
+
+.map-zoom {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+}
+.map-zoom button {
+  width: 30px;
+  height: 28px;
+  border: 1px solid #34506c;
+  border-radius: 7px;
+  background: rgba(17, 31, 49, 0.9);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color 150ms, background 150ms;
+}
+.map-zoom button:hover { border-color: var(--cyan); background: #16283d; }
+#zoom-level {
+  color: var(--muted);
+  font: 700 9px ui-monospace, monospace;
+  text-align: center;
+  letter-spacing: 0.06em;
 }
 
 .edge { stroke: #30465f; stroke-width: 2.2; transition: stroke 180ms, stroke-width 180ms, filter 180ms; }
@@ -153,13 +184,16 @@ h1 span { color: var(--cyan); font-weight: 400; }
 .zone.start .zone-core { stroke: var(--green); }
 .zone.end .zone-core { stroke: var(--violet); }
 .zone.full .zone-core { stroke-width: 5; filter: drop-shadow(0 0 8px var(--red)); }
-.zone-name { fill: #d9eaff; font: 600 12px ui-monospace, monospace; text-anchor: middle; paint-order: stroke; stroke: #07101d; stroke-width: 4px; }
+.zone-name { fill: #d9eaff; font: 600 12px ui-monospace, monospace; text-anchor: middle; paint-order: stroke; stroke: #07101d; stroke-width: 4px; pointer-events: none; }
+#network.hide-labels .zone:not(.selected):not(.start):not(.end):not(:hover) .zone-name { display: none; }
+#network.hide-labels .edge-capacity { display: none; }
+#network.hide-capacity .zone:not(.selected):not(:hover) .zone-capacity { display: none; }
 .zone-capacity { fill: #9fb7cd; font: 700 10px ui-monospace, monospace; text-anchor: middle; pointer-events: none; }
 .zone-symbol { fill: #ddecfa; font: 700 16px ui-monospace, monospace; text-anchor: middle; pointer-events: none; }
 
 .drone-marker { transition: transform 650ms cubic-bezier(.4, 0, .2, 1); }
 .drone-marker circle { fill: #e7fbff; stroke: var(--cyan); stroke-width: 3; filter: drop-shadow(0 0 6px var(--cyan)); }
-.drone-marker text { fill: #07101d; font: 800 8px ui-monospace, monospace; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.drone-marker text { fill: #07101d; font-family: ui-monospace, monospace; font-weight: 800; font-size: 8px; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
 .drone-marker.in-transit circle { fill: var(--amber); stroke: #fff0c8; filter: drop-shadow(0 0 8px var(--amber)); }
 .drone-marker.delivered circle { fill: var(--green); stroke: #dcffea; filter: drop-shadow(0 0 6px var(--green)); }
 .instant .drone-marker { transition: none !important; }

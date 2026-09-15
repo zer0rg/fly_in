@@ -1,4 +1,4 @@
-_This project has been created as part of the 42 curriculum by zer0rg._
+_This project has been created as part of the 42 curriculum by rgerman-._
 
 # Fly-in
 
@@ -79,9 +79,12 @@ and the next turn prints the arrival, for example `D1-start-tunnel` followed by
 ## Algorithm and implementation strategy
 
 `MapParser` creates immutable `Zone` and `Connection` value objects and a `Graph`
-with an adjacency list. It rejects malformed directives, unknown metadata, duplicate
-zones or undirected edges, non-positive capacities, and forward references. Errors
-include the source line.
+with an adjacency list. Comments starting with `#`, whether on their own line or
+trailing a directive, are stripped first; a `#` inside a zone name is kept. It then
+rejects malformed directives, unknown metadata, duplicate zones or undirected edges,
+non-positive capacities, and forward references. Numeric fields accept ASCII digits
+only, so a character such as `²` fails with a line number instead of an
+uncaught `ValueError`. Errors include the source line.
 
 `RoutePlanner` runs reverse Dijkstra once from the end. Entering a zone costs one
 turn, or two for a restricted zone. Blocked zones are excluded. At runtime it only

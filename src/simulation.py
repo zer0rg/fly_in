@@ -19,8 +19,9 @@ from src.pathfinding import RoutePlanner
 class SimulationEngine:
     """Schedule drones greedily while preserving every safety invariant.
 
-    Drones closer to the destination move first. Their departures immediately free
-    capacity, allowing following drones to advance in the same simultaneous turn.
+    Drones closer to the destination move first. Their departures
+    immediately free capacity, allowing following drones to advance in
+    the same simultaneous turn.
     """
 
     def __init__(
@@ -39,19 +40,28 @@ class SimulationEngine:
         self._occupancy: Counter[str] = Counter()
 
     def run(self) -> SimulationResult:
-        """Run until all drones are delivered or safe progress is impossible."""
+        """Run until all drones land or safe progress is impossible.
+
+        Raises:
+            SimulationError: On deadlock or when the safety limit for
+                the number of turns is reached.
+        """
         turns: list[tuple[Movement, ...]] = []
         while not all(drone.delivered for drone in self._drones):
             if len(turns) >= self.max_turns:
                 raise SimulationError(
-                    f"simulation exceeded the {self.max_turns}-turn safety limit"
+                    "simulation exceeded the "
+                    f"{self.max_turns}-turn safety limit"
                 )
             movements = self._run_turn()
             if not movements:
                 raise SimulationError(
-                    "scheduler reached a deadlock with undelivered drones"
+                    "scheduler reached a deadlock with "
+                    "undelivered drones"
                 )
-            turns.append(tuple(sorted(movements, key=lambda item: item.drone_id)))
+            turns.append(
+                tuple(sorted(movements, key=lambda item: item.drone_id))
+            )
         return SimulationResult(
             turns=tuple(turns),
             drone_count=self.graph.nb_drones,
@@ -59,6 +69,11 @@ class SimulationEngine:
         )
 
     def _run_turn(self) -> list[Movement]:
+        """Advance one simulation turn and return its movements.
+
+        Pending transits land first so their arrivals are visible to the
+        capacity checks made by the drones scheduled afterwards.
+        """
         movements: list[Movement] = []
         link_usage: Counter[tuple[str, str]] = Counter()
         arrived = self._complete_transits(movements, link_usage)
@@ -83,6 +98,12 @@ class SimulationEngine:
         movements: list[Movement],
         link_usage: Counter[tuple[str, str]],
     ) -> set[int]:
+        """Land every drone that was crossing an edge.
+
+        Returns:
+            The identifiers of the drones that arrived this turn and so
+            may not move again before the next one.
+        """
         arrived: set[int] = set()
         for drone in self._drones:
             transit = drone.transit
@@ -105,6 +126,11 @@ class SimulationEngine:
         return arrived
 
     def _drone_order(self, drone: Drone) -> tuple[float, int]:
+        """Return a sort key placing drones nearest the goal first.
+
+        Scheduling in this order lets a departure free capacity for the
+        drone queued behind it within the same turn.
+        """
         if drone.zone is None:
             return 0.0, drone.identifier
         return self.planner.distances[drone.zone], drone.identifier
@@ -116,6 +142,11 @@ class SimulationEngine:
         link_usage: Counter[tuple[str, str]],
         reservations: Counter[str],
     ) -> None:
+        """Move one drone to its best legal next hop, if any exists.
+
+        Entering a restricted zone starts a transit and reserves the
+        destination so the mandatory arrival next turn always fits.
+        """
         current = drone.zone
         if current is None:
             return
@@ -156,6 +187,11 @@ class SimulationEngine:
     def _has_zone_capacity(
         self, destination: str, reservations: Counter[str]
     ) -> bool:
+        """Report whether one more drone fits in ``destination``.
+
+        The start and end hubs are unlimited, so their ``max_drones``
+        metadata is deliberately ignored.
+        """
         if destination in {self.graph.start, self.graph.end}:
             return True
         zone = self.graph.zones[destination]
@@ -163,6 +199,7 @@ class SimulationEngine:
         return used < zone.max_drones
 
     def _leave(self, current: str) -> None:
+        """Release the occupancy a drone held in ``current``."""
         if current in {self.graph.start, self.graph.end}:
             return
         self._occupancy[current] -= 1

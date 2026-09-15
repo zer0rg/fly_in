@@ -1,6 +1,21 @@
 "use strict";
 
 class FlyInWebApp {
+  /** Geometry of the map in world units plus the zoom envelope. */
+  static LAYOUT = {
+    nodeRadius: 27,
+    minSpacing: 104,
+    margin: 90,
+    maxWorldSize: 14000,
+    maxFitScale: 1.15,
+    minScale: 0.12,
+    maxScale: 3.2,
+    labelScale: 0.68,
+    capacityScale: 0.52,
+    clusterHeight: 36,
+    clusterRadii: [11, 9, 7.5, 6, 5, 4, 3],
+  };
+
   constructor(payload) {
     this.graph = payload.graph;
     this.simulation = payload.simulation;
@@ -17,6 +32,13 @@ class FlyInWebApp {
     this.playing = false;
     this.animating = false;
     this.selectedZone = this.graph.start;
+    this.world = {width: 1000, height: 650, unit: 1};
+    this.stage = {width: 1000, height: 650};
+    this.view = {k: 1, x: 0, y: 0};
+    this.scaleFloor = FlyInWebApp.LAYOUT.minScale;
+    this.userAdjusted = false;
+    this.pointers = new Map();
+    this.dragged = false;
     this.svg = document.querySelector("#network");
     this.elements = {
       turn: document.querySelector("#turn-stat"),
@@ -34,6 +56,10 @@ class FlyInWebApp {
       reset: document.querySelector("#reset"),
       speed: document.querySelector("#speed"),
       status: document.querySelector("#mission-status"),
+      zoomIn: document.querySelector("#zoom-in"),
+      zoomOut: document.querySelector("#zoom-out"),
+      zoomFit: document.querySelector("#zoom-fit"),
+      zoomLevel: document.querySelector("#zoom-level"),
     };
   }
 
@@ -46,7 +72,6 @@ class FlyInWebApp {
   }
 
   createGraph() {
-    this.svg.setAttribute("viewBox", "0 0 1000 650");
     this.svg.innerHTML = `
       <defs>
         <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
@@ -57,10 +82,13 @@ class FlyInWebApp {
           <stop offset="1" stop-color="#07101d" stop-opacity="0"/>
         </radialGradient>
       </defs>
-      <rect width="1000" height="650" fill="url(#grid)"/>
-      <circle cx="500" cy="325" r="310" fill="url(#radarGlow)"/>
-      <g id="edges"></g><g id="nodes"></g><g id="drones"></g>
+      <rect id="backdrop" width="1000" height="650" fill="url(#grid)"/>
+      <circle id="radar" cx="500" cy="325" r="310" fill="url(#radarGlow)"/>
+      <g id="viewport"><g id="edges"></g><g id="nodes"></g><g id="drones"></g></g>
     `;
+    this.backdrop = this.svg.querySelector("#backdrop");
+    this.radar = this.svg.querySelector("#radar");
+    this.viewport = this.svg.querySelector("#viewport");
     this.edgeLayer = this.svg.querySelector("#edges");
     this.nodeLayer = this.svg.querySelector("#nodes");
     this.droneLayer = this.svg.querySelector("#drones");
@@ -68,6 +96,7 @@ class FlyInWebApp {
     this.graph.connections.forEach((connection) => this.createEdge(connection));
     this.graph.zones.forEach((zone) => this.createNode(zone));
     this.elements.summary.textContent = `${this.graph.zones.length} ZONAS · ${this.graph.connections.length} ENLACES`;
+    this.setupViewport();
   }
 
   calculateCoordinates() {
@@ -77,17 +106,66 @@ class FlyInWebApp {
     const maxX = Math.max(...xs);
     const minY = Math.min(...ys);
     const maxY = Math.max(...ys);
-    const spanX = maxX - minX;
-    const spanY = maxY - minY;
-    const usableWidth = 840;
-    const usableHeight = 500;
-    const scale = Math.min(usableWidth / Math.max(1, spanX), usableHeight / Math.max(1, spanY));
-    const originX = (1000 - spanX * scale) / 2;
-    const originY = (650 - spanY * scale) / 2;
+    const spanX = Math.max(maxX - minX, 0);
+    const spanY = Math.max(maxY - minY, 0);
+    const unit = this.layoutUnit(spanX, spanY);
+    const margin = FlyInWebApp.LAYOUT.margin;
+    this.world = {
+      width: spanX * unit + margin * 2,
+      height: spanY * unit + margin * 2,
+      unit,
+    };
+    const buckets = new Map();
     this.graph.zones.forEach((zone) => {
-      const x = originX + (zone.x - minX) * scale;
-      const y = originY + (maxY - zone.y) * scale;
-      this.coordinates.set(zone.name, {x, y});
+      const key = `${zone.x}|${zone.y}`;
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key).push(zone);
+    });
+    buckets.forEach((zones) => {
+      const spread = this.overlapSpread(zones.length, unit);
+      zones.forEach((zone, index) => {
+        const offset = spread[index];
+        this.coordinates.set(zone.name, {
+          x: margin + (zone.x - minX) * unit + offset.x,
+          y: margin + (maxY - zone.y) * unit + offset.y,
+        });
+      });
+    });
+  }
+
+  /** Pixels per map unit so the closest pair of zones never overlaps. */
+  layoutUnit(spanX, spanY) {
+    const {minSpacing, maxWorldSize} = FlyInWebApp.LAYOUT;
+    const gap = this.smallestGap();
+    let unit = minSpacing / gap;
+    const largestSpan = Math.max(spanX, spanY);
+    if (largestSpan > 0) unit = Math.min(unit, maxWorldSize / largestSpan);
+    return Math.max(unit, 1);
+  }
+
+  /** Smallest distance between two distinct zone coordinates, in map units. */
+  smallestGap() {
+    const points = [...new Set(this.graph.zones.map((zone) => `${zone.x}|${zone.y}`))]
+      .map((key) => key.split("|").map(Number));
+    let smallest = Infinity;
+    for (let i = 0; i < points.length; i += 1) {
+      for (let j = i + 1; j < points.length; j += 1) {
+        const dx = points[i][0] - points[j][0];
+        const dy = points[i][1] - points[j][1];
+        const distance = Math.hypot(dx, dy);
+        if (distance > 0 && distance < smallest) smallest = distance;
+      }
+    }
+    return Number.isFinite(smallest) ? smallest : 1;
+  }
+
+  /** Fan out zones that share the exact same map coordinate. */
+  overlapSpread(total, unit) {
+    if (total === 1) return [{x: 0, y: 0}];
+    const radius = Math.min(unit * 0.34, FlyInWebApp.LAYOUT.nodeRadius * 1.5);
+    return Array.from({length: total}, (_unused, index) => {
+      const angle = (index / total) * Math.PI * 2 - Math.PI / 2;
+      return {x: Math.cos(angle) * radius, y: Math.sin(angle) * radius};
     });
   }
 
@@ -101,6 +179,7 @@ class FlyInWebApp {
     const group = this.svgElement("g");
     const line = this.svgElement("line");
     line.classList.add("edge");
+    line.setAttribute("vector-effect", "non-scaling-stroke");
     line.setAttribute("x1", first.x);
     line.setAttribute("y1", first.y);
     line.setAttribute("x2", second.x);
@@ -148,15 +227,20 @@ class FlyInWebApp {
     capacity.setAttribute("y", "13");
     const label = this.svgElement("text");
     label.classList.add("zone-name");
-    label.setAttribute("y", "46");
-    label.textContent = zone.name;
-    group.append(halo, core, accent, symbol, capacity, label);
-    group.addEventListener("click", () => this.selectZone(zone.name));
+    label.setAttribute("y", "52");
+    label.textContent = this.shortName(zone.name);
+    const title = this.svgElement("title");
+    title.textContent = zone.name;
+    group.append(halo, core, accent, symbol, capacity, label, title);
+    group.addEventListener("click", () => {
+      if (this.dragged) return;
+      this.selectZone(zone.name);
+    });
     group.addEventListener("keydown", (event) => {
       if (event.key === "Enter" || event.key === " ") this.selectZone(zone.name);
     });
     this.nodeLayer.append(group);
-    this.nodeElements.set(zone.name, {group, capacity});
+    this.nodeElements.set(zone.name, {group, capacity, label});
   }
 
   createDrones() {
@@ -169,7 +253,7 @@ class FlyInWebApp {
       label.textContent = `D${id}`;
       group.append(circle, label);
       this.droneLayer.append(group);
-      this.droneElements.set(id, group);
+      this.droneElements.set(id, {group, circle, label});
     }
   }
 
@@ -180,6 +264,12 @@ class FlyInWebApp {
     this.elements.reset.addEventListener("click", () => this.goToTurn(0));
     this.elements.timeline.max = this.simulation.turnCount;
     this.elements.timeline.addEventListener("input", (event) => this.goToTurn(Number(event.target.value)));
+    this.elements.zoomIn.addEventListener("click", () => this.zoomByStep(1.35));
+    this.elements.zoomOut.addEventListener("click", () => this.zoomByStep(1 / 1.35));
+    this.elements.zoomFit.addEventListener("click", () => {
+      this.userAdjusted = false;
+      this.fitView();
+    });
     document.addEventListener("keydown", (event) => {
       if (["INPUT", "SELECT"].includes(event.target.tagName)) return;
       if (event.code === "Space") {
@@ -189,6 +279,13 @@ class FlyInWebApp {
         this.stepForward();
       } else if (event.key === "ArrowLeft") {
         this.goToTurn(this.currentTurn - 1);
+      } else if (event.key === "+" || event.key === "=") {
+        this.zoomByStep(1.35);
+      } else if (event.key === "-" || event.key === "_") {
+        this.zoomByStep(1 / 1.35);
+      } else if (event.key === "0") {
+        this.userAdjusted = false;
+        this.fitView();
       }
     });
   }
@@ -296,23 +393,63 @@ class FlyInWebApp {
       groups.get(key).push({id, center});
     }
     for (const members of groups.values()) {
+      const slots = this.clusterSlots(members.length);
       members.forEach((member, index) => {
-        const offset = this.clusterOffset(index, members.length);
+        const slot = slots[index];
         const element = this.droneElements.get(member.id);
-        element.setAttribute("transform", `translate(${member.center.x + offset.x} ${member.center.y + offset.y})`);
-        element.classList.toggle("in-transit", this.transits.has(member.id));
-        element.classList.toggle("delivered", this.delivered.has(member.id));
+        element.group.setAttribute(
+          "transform",
+          `translate(${member.center.x + slot.x} ${member.center.y + slot.y})`,
+        );
+        element.circle.setAttribute("r", slot.radius);
+        element.circle.style.strokeWidth = `${Math.max(1.3, slot.radius * 0.26)}px`;
+        element.label.style.fontSize = `${Math.max(5, slot.radius * 0.78)}px`;
+        element.group.classList.toggle("in-transit", this.transits.has(member.id));
+        element.group.classList.toggle("delivered", this.delivered.has(member.id));
       });
     }
   }
 
-  clusterOffset(index, total) {
-    if (total === 1) return {x: 0, y: 0};
-    const columns = Math.min(6, Math.ceil(Math.sqrt(total)));
-    const row = Math.floor(index / columns);
-    const column = index % columns;
-    const rows = Math.ceil(total / columns);
-    return {x: (column - (columns - 1) / 2) * 19, y: (row - (rows - 1) / 2) * 19};
+  /**
+   * Place co-located drones on rings around the zone instead of a block that
+   * would spill over the neighbouring nodes, shrinking the badges until the
+   * whole cluster fits inside the space reserved for a single zone.
+   */
+  clusterSlots(total) {
+    if (total === 1) return [{x: 0, y: 0, radius: 11}];
+    const {minSpacing, clusterHeight, clusterRadii} = FlyInWebApp.LAYOUT;
+    const horizontal = minSpacing / 2 - 4;
+    let slots = [];
+    for (const radius of clusterRadii) {
+      slots = this.ringSlots(total, radius);
+      const wide = Math.max(...slots.map((slot) => Math.abs(slot.x))) + radius;
+      const tall = Math.max(...slots.map((slot) => Math.abs(slot.y))) + radius;
+      if (wide <= horizontal && tall <= clusterHeight) break;
+    }
+    return slots;
+  }
+
+  /** Elliptical rings: wider than tall, so badges stay clear of the zone name. */
+  ringSlots(total, radius) {
+    const step = radius * 2 + 2;
+    const slots = [];
+    let placed = 0;
+    let ring = 0;
+    while (placed < total) {
+      const distance = FlyInWebApp.LAYOUT.nodeRadius + radius - 2 + ring * step;
+      const minor = distance * 0.72;
+      // Uniform angles crowd at the flat ends of the ellipse, so size the ring
+      // from the tightest local spacing rather than the whole perimeter.
+      const capacity = Math.max(1, Math.floor((Math.PI * 2 * minor) / step));
+      const count = Math.min(capacity, total - placed);
+      for (let index = 0; index < count; index += 1) {
+        const angle = (index / count) * Math.PI * 2 + Math.PI;
+        slots.push({x: Math.cos(angle) * distance, y: Math.sin(angle) * minor, radius});
+      }
+      placed += count;
+      ring += 1;
+    }
+    return slots;
   }
 
   updateEdges() {
@@ -423,6 +560,177 @@ class FlyInWebApp {
       crimson: "#ff4269", maroon: "#a94b64", darkred: "#c44457", rainbow: "#ed72ff",
     };
     return palette[String(color).toLowerCase()] || "#7089a3";
+  }
+
+  setupViewport() {
+    this.measureStage();
+    this.fitView();
+    if (typeof ResizeObserver === "function") {
+      new ResizeObserver(() => this.handleResize()).observe(this.svg);
+    } else {
+      window.addEventListener("resize", () => this.handleResize());
+    }
+    this.svg.addEventListener("wheel", (event) => this.handleWheel(event), {passive: false});
+    this.svg.addEventListener("pointerdown", (event) => this.handlePointerDown(event));
+    window.addEventListener("pointermove", (event) => this.handlePointerMove(event));
+    window.addEventListener("pointerup", (event) => this.handlePointerUp(event));
+    window.addEventListener("pointercancel", (event) => this.handlePointerUp(event));
+    this.svg.addEventListener("dblclick", () => {
+      this.userAdjusted = false;
+      this.fitView();
+    });
+  }
+
+  measureStage() {
+    const box = this.svg.getBoundingClientRect();
+    const width = Math.max(320, Math.round(box.width) || 1000);
+    const height = Math.max(320, Math.round(box.height) || 650);
+    this.stage = {width, height};
+    this.svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    this.backdrop.setAttribute("width", width);
+    this.backdrop.setAttribute("height", height);
+    this.radar.setAttribute("cx", width / 2);
+    this.radar.setAttribute("cy", height / 2);
+    this.radar.setAttribute("r", Math.max(width, height) * 0.48);
+  }
+
+  handleResize() {
+    this.measureStage();
+    if (this.userAdjusted) this.applyView();
+    else this.fitView();
+  }
+
+  fitView() {
+    const {width, height} = this.stage;
+    const scale = Math.min(
+      width / this.world.width,
+      height / this.world.height,
+      FlyInWebApp.LAYOUT.maxFitScale,
+    );
+    // A graph too large for the stage must still be allowed to zoom out to it.
+    this.scaleFloor = Math.min(FlyInWebApp.LAYOUT.minScale, scale * 0.85);
+    this.view.k = this.clampScale(scale);
+    this.view.x = (width - this.world.width * this.view.k) / 2;
+    this.view.y = (height - this.world.height * this.view.k) / 2;
+    this.applyView();
+  }
+
+  clampScale(scale) {
+    const floor = this.scaleFloor ?? FlyInWebApp.LAYOUT.minScale;
+    return Math.min(FlyInWebApp.LAYOUT.maxScale, Math.max(floor, scale));
+  }
+
+  applyView() {
+    this.view.x = this.clampAxis(this.view.x, this.world.width * this.view.k, this.stage.width);
+    this.view.y = this.clampAxis(this.view.y, this.world.height * this.view.k, this.stage.height);
+    this.viewport.setAttribute(
+      "transform",
+      `translate(${this.view.x} ${this.view.y}) scale(${this.view.k})`,
+    );
+    this.updateDetailLevel();
+  }
+
+  /** Keep the graph anchored to the stage so it can never be panned away. */
+  clampAxis(value, worldSize, stageSize) {
+    const padding = Math.min(140, stageSize * 0.35);
+    const lowest = stageSize - worldSize - padding;
+    const highest = padding;
+    if (lowest > highest) return (stageSize - worldSize) / 2;
+    return Math.min(highest, Math.max(lowest, value));
+  }
+
+  updateDetailLevel() {
+    const {labelScale, capacityScale} = FlyInWebApp.LAYOUT;
+    this.svg.classList.toggle("hide-labels", this.view.k < labelScale);
+    this.svg.classList.toggle("hide-capacity", this.view.k < capacityScale);
+    if (this.elements.zoomLevel) {
+      this.elements.zoomLevel.textContent = `${Math.round(this.view.k * 100)}%`;
+    }
+  }
+
+  zoomByStep(factor) {
+    this.zoomAt(this.stage.width / 2, this.stage.height / 2, factor);
+  }
+
+  zoomAt(x, y, factor) {
+    const scale = this.clampScale(this.view.k * factor);
+    if (scale === this.view.k) return;
+    const ratio = scale / this.view.k;
+    this.view.x = x - (x - this.view.x) * ratio;
+    this.view.y = y - (y - this.view.y) * ratio;
+    this.view.k = scale;
+    this.userAdjusted = true;
+    this.applyView();
+  }
+
+  stagePoint(event) {
+    const box = this.svg.getBoundingClientRect();
+    return {x: event.clientX - box.left, y: event.clientY - box.top};
+  }
+
+  handleWheel(event) {
+    event.preventDefault();
+    const point = this.stagePoint(event);
+    const step = event.deltaMode === 1 ? event.deltaY * 18 : event.deltaY;
+    this.zoomAt(point.x, point.y, Math.exp(-step * 0.0016));
+  }
+
+  handlePointerDown(event) {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    this.dragged = false;
+    this.pointers.set(event.pointerId, this.stagePoint(event));
+    this.pinchDistance = this.pointers.size === 2 ? this.pointerDistance() : null;
+    this.svg.classList.add("grabbing");
+  }
+
+  handlePointerMove(event) {
+    if (!this.pointers.has(event.pointerId)) return;
+    const previous = this.pointers.get(event.pointerId);
+    const point = this.stagePoint(event);
+    this.pointers.set(event.pointerId, point);
+    if (this.pointers.size >= 2) {
+      const distance = this.pointerDistance();
+      if (this.pinchDistance && distance > 0) {
+        const center = this.pointerCenter();
+        this.zoomAt(center.x, center.y, distance / this.pinchDistance);
+      }
+      this.pinchDistance = distance;
+      this.dragged = true;
+      return;
+    }
+    const dx = point.x - previous.x;
+    const dy = point.y - previous.y;
+    if (Math.abs(dx) + Math.abs(dy) > 1.5) this.dragged = true;
+    this.view.x += dx;
+    this.view.y += dy;
+    this.userAdjusted = true;
+    this.applyView();
+  }
+
+  handlePointerUp(event) {
+    this.pointers.delete(event.pointerId);
+    this.pinchDistance = this.pointers.size === 2 ? this.pointerDistance() : null;
+    if (this.pointers.size === 0) {
+      this.svg.classList.remove("grabbing");
+      window.setTimeout(() => {
+        this.dragged = false;
+      }, 0);
+    }
+  }
+
+  pointerDistance() {
+    const [first, second] = [...this.pointers.values()];
+    return Math.hypot(first.x - second.x, first.y - second.y);
+  }
+
+  pointerCenter() {
+    const [first, second] = [...this.pointers.values()];
+    return {x: (first.x + second.x) / 2, y: (first.y + second.y) / 2};
+  }
+
+  /** Trim long zone names in the middle so the distinctive suffix survives. */
+  shortName(name) {
+    return name.length > 15 ? `${name.slice(0, 8)}…${name.slice(-5)}` : name;
   }
 
   svgElement(name) {

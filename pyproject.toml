@@ -31,5 +31,5 @@ disallow_untyped_defs = true
 check_untyped_defs = true
 
 [tool.flake8]
-max-line-length = 88
+max-line-length = 79
 exclude = [".git", ".venv", "__pycache__"]

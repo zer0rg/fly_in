@@ -44,9 +44,17 @@ class TerminalVisualizer:
     ) -> None:
         """Write one standards-compliant line per simulation turn."""
         for turn in result.turns:
-            print(" ".join(self._render_movement(item) for item in turn), file=stream)
+            line = " ".join(
+                self._render_movement(item) for item in turn
+            )
+            print(line, file=stream)
 
     def _render_movement(self, movement: Movement) -> str:
+        """Return one movement token, colored when the map defines it.
+
+        Unknown color names fall back to the plain token so the
+        mandatory output format is never altered.
+        """
         token = movement.token()
         if not self.use_color or movement.color is None:
             return token
