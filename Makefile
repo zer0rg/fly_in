@@ -1,14 +1,13 @@
 .PHONY: install run debug clean lint lint-strict test help
 
 PYTHON  := uv run python
-FUNCS   ?= data/input/functions_definition.json
-INPUT   ?= data/input/function_calling_tests.json
-OUTPUT  ?= data/output/function_calling_results.json
+MAP     ?= maps/easy/01_linear_path.txt
+ARGS    ?=
 
 help:
 	@echo "install      install dependencies with uv"
-	@echo "run          run the function calling pipeline"
-	@echo "debug        run the pipeline under pdb"
+	@echo "run          simulate MAP (optional ARGS='--web --stats')"
+	@echo "debug        run the simulator under pdb"
 	@echo "lint         flake8 + mypy"
 	@echo "lint-strict  flake8 + mypy --strict"
 	@echo "test         run the test suite"
@@ -18,10 +17,10 @@ install:
 	uv sync
 
 run:
-	$(PYTHON) -m src
+	$(PYTHON) -m src $(MAP) $(ARGS)
 
 debug:
-	$(PYTHON) -m pdb -m src
+	$(PYTHON) -m pdb -m src $(MAP) $(ARGS)
 
 lint:
 	uv run flake8 .
@@ -40,4 +39,3 @@ clean:
 	rm -rf .mypy_cache .pytest_cache .ruff_cache
 	find . -type d -name __pycache__ -not -path "./.venv/*" \
 		-exec rm -rf {} +
-	rm -rf data/output

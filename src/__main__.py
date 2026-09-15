@@ -1,7 +1,8 @@
+"""Allow the package to run with ``python -m src``."""
+
 import sys
 
-def main():
-    return 0
+from src.cli import main
 
 
 if __name__ == "__main__":

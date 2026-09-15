@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Fly-in · Control de vuelo</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">⌁</span>
+        <div>
+          <p class="eyebrow">SISTEMA AUTÓNOMO DE RUTAS</p>
+          <h1>FLY-IN <span>CONTROL</span></h1>
+        </div>
+      </div>
+      <div class="mission-stats" aria-label="Estado de la misión">
+        <div><span id="turn-stat">00 / 00</span><small>TURNO</small></div>
+        <div><span id="active-stat">0</span><small>EN RUTA</small></div>
+        <div class="success"><span id="delivered-stat">0</span><small>ENTREGADOS</small></div>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section class="map-panel" aria-label="Mapa de la red">
+        <div class="panel-heading">
+          <div>
+            <span class="live-dot"></span>
+            <strong>MAPA DE OPERACIONES</strong>
+          </div>
+          <span id="map-summary">Cargando red…</span>
+        </div>
+        <div class="map-stage">
+          <svg id="network" role="img" aria-label="Grafo con zonas, conexiones y drones"></svg>
+          <div class="map-hint">Selecciona una zona para inspeccionarla</div>
+        </div>
+        <div class="timeline-block">
+          <input id="timeline" type="range" min="0" max="0" value="0" aria-label="Turno de la simulación">
+          <div class="timeline-labels"><span>INICIO</span><span id="timeline-turn">TURNO 0</span><span>FINAL</span></div>
+        </div>
+        <div class="controls">
+          <button id="reset" type="button" title="Reiniciar">↺</button>
+          <button id="previous" type="button" title="Turno anterior">◀</button>
+          <button id="play" class="primary" type="button" title="Reproducir o pausar">▶</button>
+          <button id="next" type="button" title="Turno siguiente">▶│</button>
+          <label>VELOCIDAD
+            <select id="speed">
+              <option value="1200">0.5×</option>
+              <option value="700" selected>1×</option>
+              <option value="350">2×</option>
+              <option value="150">4×</option>
+            </select>
+          </label>
+        </div>
+      </section>
+
+      <aside class="side-panel">
+        <section class="info-card">
+          <div class="card-title"><span>◈</span> MOVIMIENTOS</div>
+          <div id="movement-list" class="movement-list empty">Esperando el primer turno</div>
+        </section>
+
+        <section class="info-card">
+          <div class="card-title"><span>◎</span> ZONA SELECCIONADA</div>
+          <div id="zone-details" class="zone-details empty">Selecciona un nodo del mapa</div>
+        </section>
+
+        <section class="info-card transit-card">
+          <div class="card-title"><span>⇢</span> EN TRÁNSITO</div>
+          <div id="transit-list" class="transit-list empty">Ningún dron en vuelo restringido</div>
+        </section>
+
+        <section class="info-card legend-card">
+          <div class="card-title"><span>◇</span> LEYENDA</div>
+          <div class="legend">
+            <span><i class="normal"></i>Normal</span>
+            <span><i class="priority"></i>Prioritaria</span>
+            <span><i class="restricted"></i>Restringida</span>
+            <span><i class="blocked"></i>Bloqueada</span>
+            <span><i class="drone"></i>Dron</span>
+          </div>
+        </section>
+      </aside>
+    </main>
+
+    <footer>
+      <span><kbd>Espacio</kbd> reproducir/pausar</span>
+      <span><kbd>←</kbd><kbd>→</kbd> cambiar turno</span>
+      <span id="mission-status">PREPARADO PARA DESPEGUE</span>
+    </footer>
+  </div>
+  <script src="/app.js" defer></script>
+</body>
+</html>
